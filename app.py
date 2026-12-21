@@ -1,146 +1,388 @@
 import streamlit as st
 import pandas as pd
+from datetime import datetime
 
 from magazyn import generuj_towary, przyjecie, wydanie
 
 
-# Konfiguracja strony
+# ==========================================
+# KONFIGURACJA STRONY
+# ==========================================
+
 st.set_page_config(
     page_title="System magazynowy",
     page_icon="📦",
-    layout="centered"
+    layout="wide"
 )
 
 
-# Nagłówek
-st.title("📦 System zarządzania magazynem")
-st.write("Magazyn części samochodowych")
+# ==========================================
+# WYGLĄD APLIKACJI
+# ==========================================
+
+st.markdown("""
+<style>
+    .main {
+        background-color: #f5f7fa;
+    }
+
+    h1 {
+        color: #17365d;
+    }
+
+    div[data-testid="stMetric"] {
+        background-color: white;
+        padding: 15px;
+        border-radius: 12px;
+        border: 1px solid #e0e5ec;
+    }
+
+    div[data-testid="stMetricValue"] {
+        color: #17365d;
+    }
+</style>
+""", unsafe_allow_html=True)
+
+
+# ==========================================
+# NAGŁÓWEK
+# ==========================================
+
+st.title("📦 SYSTEM ZARZĄDZANIA MAGAZYNEM")
+
+st.markdown(
+    "### Magazyn części samochodowych"
+)
+
+st.caption(
+    "Panel zarządzania stanem magazynowym | Wersja 1.0"
+)
 
 st.divider()
 
 
-# Generowanie danych tylko raz na sesję
+# ==========================================
+# INICJALIZACJA DANYCH
+# ==========================================
+
 if "towary" not in st.session_state:
     st.session_state.towary = generuj_towary(seed=42)
 
+if "historia" not in st.session_state:
+    st.session_state.historia = []
 
-# Wyszukiwanie towarów
-st.subheader("🔎 Wyszukiwanie towarów")
-
-szukaj = st.text_input("Wpisz nazwę towaru")
 
 df = st.session_state.towary
+
+
+# ==========================================
+# STATYSTYKI MAGAZYNU
+# ==========================================
+
+st.subheader("📊 Statystyki magazynu")
+
+liczba_towarow = len(df)
+liczba_sztuk = int(df["liczba"].sum())
+niski_stan = int((df["liczba"] <= 10).sum())
+liczba_operacji = len(st.session_state.historia)
+
+col1, col2, col3, col4 = st.columns(4)
+
+col1.metric(
+    "📦 Rodzaje towarów",
+    liczba_towarow
+)
+
+col2.metric(
+    "🔢 Łączna liczba sztuk",
+    liczba_sztuk
+)
+
+col3.metric(
+    "⚠️ Niski stan",
+    niski_stan
+)
+
+col4.metric(
+    "🔄 Operacje",
+    liczba_operacji
+)
+
+
+st.divider()
+
+
+# ==========================================
+# WYSZUKIWARKA TOWARÓW
+# ==========================================
+
+st.subheader("🔎 Wyszukiwarka magazynowa")
+
+szukaj = st.text_input(
+    "Wpisz nazwę części samochodowej:",
+    placeholder="Np. filtr oleju..."
+)
 
 if szukaj:
     wyniki = df[
         df["nazwa"].str.contains(
             szukaj,
             case=False,
-            na=False
+            na=False,
+            regex=False
         )
     ]
-
-    st.dataframe(
-        wyniki,
-        use_container_width=True,
-        hide_index=True
-    )
 else:
-    st.dataframe(
-        df,
-        use_container_width=True,
-        hide_index=True
-    )
+    wyniki = df
 
+st.dataframe(
+    wyniki,
+    use_container_width=True,
+    hide_index=True
+)
 
-# Dodatkowa funkcja: niski stan magazynowy
-st.subheader("⚠️ Niski stan magazynowy")
-
-niski_stan = df[df["liczba"] <= 10]
-
-if not niski_stan.empty:
-    st.warning("Niektóre towary mają niski stan magazynowy.")
-
-    st.dataframe(
-        niski_stan,
-        use_container_width=True,
-        hide_index=True
-    )
-else:
-    st.success("Wszystkie towary mają odpowiedni stan.")
+st.caption(
+    f"Liczba znalezionych pozycji: {len(wyniki)}"
+)
 
 
 st.divider()
 
 
-# Formularz operacji magazynowych
-st.subheader("Operacje magazynowe")
+# ==========================================
+# OPERACJE MAGAZYNOWE
+# ==========================================
 
-with st.form("formularz_magazynowy"):
+st.subheader("🔄 Operacje magazynowe")
 
-    nazwa = st.text_input("Towar")
+col1, col2 = st.columns(2)
 
-    ilosc = st.number_input(
-        "Ilość",
-        min_value=1,
-        step=1,
-        value=1
-    )
+with col1:
 
-    operacja = st.radio(
-        "Rodzaj operacji",
-        ["Przyjęcie", "Wydanie"]
-    )
+    with st.form("formularz_magazynowy"):
 
-    zatwierdz = st.form_submit_button(
-        "Zatwierdź operację"
-    )
+        nazwa = st.text_input(
+            "Towar",
+            placeholder="Wpisz nazwę towaru"
+        )
+
+        ilosc = st.number_input(
+            "Ilość",
+            min_value=1,
+            step=1,
+            value=1
+        )
+
+        operacja = st.radio(
+            "Rodzaj operacji",
+            ["Przyjęcie", "Wydanie"],
+            horizontal=True
+        )
+
+        zatwierdz = st.form_submit_button(
+            "Zatwierdź operację",
+            use_container_width=True
+        )
 
 
-# Obsługa formularza
-if zatwierdz:
+    if zatwierdz:
 
-    nazwa = nazwa.strip()
+        nazwa = nazwa.strip()
 
-    if not nazwa:
-        st.error("Wpisz nazwę towaru.")
+        if not nazwa:
+            st.error("Wpisz nazwę towaru.")
 
-    else:
-        try:
+        else:
+            try:
 
-            if operacja == "Przyjęcie":
+                if operacja == "Przyjęcie":
 
-                st.session_state.towary = przyjecie(
-                    st.session_state.towary,
-                    nazwa,
-                    int(ilosc)
-                )
+                    st.session_state.towary = przyjecie(
+                        st.session_state.towary,
+                        nazwa,
+                        int(ilosc)
+                    )
 
-                st.success(
-                    "Przyjęcie towaru wykonane poprawnie."
-                )
+                    st.success(
+                        f"Przyjęto {ilosc} szt. produktu: {nazwa}"
+                    )
 
-            elif operacja == "Wydanie":
+                else:
 
-                st.session_state.towary = wydanie(
-                    st.session_state.towary,
-                    nazwa,
-                    int(ilosc)
-                )
+                    st.session_state.towary = wydanie(
+                        st.session_state.towary,
+                        nazwa,
+                        int(ilosc)
+                    )
 
-                st.success(
-                    "Wydanie towaru wykonane poprawnie."
-                )
+                    st.success(
+                        f"Wydano {ilosc} szt. produktu: {nazwa}"
+                    )
 
-        except ValueError as blad:
-            st.error(str(blad))
+                # Zapis historii tylko w pamięci sesji
+                st.session_state.historia.append({
+                    "data": datetime.now().strftime(
+                        "%d.%m.%Y %H:%M:%S"
+                    ),
+                    "operacja": operacja,
+                    "towar": nazwa,
+                    "ilosc": int(ilosc)
+                })
+
+            except ValueError as blad:
+                st.error(str(blad))
+
+
+with col2:
+
+    st.info("""
+    **Informacje o operacjach**
+
+    📥 Przyjęcie – zwiększa ilość towaru w magazynie.
+
+    📤 Wydanie – zmniejsza ilość towaru w magazynie.
+
+    ⚠️ System nie pozwala wydać większej ilości,
+    niż aktualnie znajduje się w magazynie.
+
+    📦 Nowy towar zostanie automatycznie dodany
+    podczas przyjęcia.
+    """)
 
 
 st.divider()
 
 
-# Aktualny stan magazynu
-st.subheader("📋 Aktualny stan magazynu")
+# ==========================================
+# NISKI STAN MAGAZYNOWY
+# ==========================================
+
+st.subheader("⚠️ Kontrola niskiego stanu magazynowego")
+
+prog = st.slider(
+    "Ustaw próg niskiego stanu:",
+    min_value=1,
+    max_value=50,
+    value=10
+)
+
+aktualny_df = st.session_state.towary
+
+produkty_niskie = aktualny_df[
+    aktualny_df["liczba"] <= prog
+]
+
+if not produkty_niskie.empty:
+
+    st.warning(
+        f"Uwaga! {len(produkty_niskie)} produktów "
+        "wymaga uzupełnienia."
+    )
+
+    st.dataframe(
+        produkty_niskie,
+        use_container_width=True,
+        hide_index=True
+    )
+
+else:
+
+    st.success(
+        "Wszystkie produkty mają odpowiedni stan magazynowy."
+    )
+
+
+st.divider()
+
+
+# ==========================================
+# WYKRES STANU MAGAZYNOWEGO
+# ==========================================
+
+st.subheader("📈 Wykres stanów magazynowych")
+
+wykres_df = (
+    st.session_state.towary
+    .sort_values("liczba", ascending=False)
+    .head(8)
+    .set_index("nazwa")
+)
+
+st.bar_chart(
+    wykres_df["liczba"],
+    color="#2878B5"
+)
+
+
+st.divider()
+
+
+# ==========================================
+# RANKING NAJWIĘKSZYCH ZAPASÓW
+# ==========================================
+
+st.subheader("🏆 TOP 5 – Największe zapasy")
+
+ranking = (
+    st.session_state.towary
+    .sort_values("liczba", ascending=False)
+    .head(5)
+    .reset_index(drop=True)
+)
+
+ranking.index = ranking.index + 1
+
+st.dataframe(
+    ranking,
+    use_container_width=True
+)
+
+
+st.divider()
+
+
+# ==========================================
+# HISTORIA OPERACJI
+# ==========================================
+
+st.subheader("📋 Historia operacji magazynowych")
+
+if st.session_state.historia:
+
+    historia_df = pd.DataFrame(
+        st.session_state.historia
+    )
+
+    st.dataframe(
+        historia_df.sort_values(
+            "data",
+            ascending=False
+        ),
+        use_container_width=True,
+        hide_index=True
+    )
+
+    if st.button("🗑️ Wyczyść historię operacji"):
+
+        st.session_state.historia = []
+
+        st.rerun()
+
+else:
+
+    st.info(
+        "Nie wykonano jeszcze żadnych operacji magazynowych."
+    )
+
+
+st.divider()
+
+
+# ==========================================
+# AKTUALNY STAN MAGAZYNU
+# ==========================================
+
+st.subheader("📦 Pełny aktualny stan magazynu")
 
 st.dataframe(
     st.session_state.towary,
@@ -149,17 +391,13 @@ st.dataframe(
 )
 
 
-# Podsumowanie magazynu
-st.subheader("📊 Podsumowanie magazynu")
+# ==========================================
+# STOPKA
+# ==========================================
 
-col1, col2 = st.columns(2)
+st.divider()
 
-col1.metric(
-    "Liczba rodzajów towarów",
-    len(st.session_state.towary)
-)
-
-col2.metric(
-    "Łączna liczba sztuk",
-    int(st.session_state.towary["liczba"].sum())
+st.caption(
+    "System magazynowy – projekt edukacyjny | "
+    "Dane przechowywane wyłącznie w pamięci sesji."
 )
